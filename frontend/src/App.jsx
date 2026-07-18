@@ -13,7 +13,7 @@ function App() {
     fetchProfiles();
     fetchLogs();
   }, []);
-
+  const [filterDate, setFilterDate] = useState(''); // Add this line
   const fetchProfiles = async () => {
     try {
       const res = await axios.get('/api/profiles')
@@ -130,6 +130,23 @@ function App() {
       setIsListening(false);
     }
   };
+  // Flatten, filter, and group submissions by date (MUST BE ABOVE RETURN)
+  const groupedSubmissions = {};
+  profiles.forEach(profile => {
+    profile.recentSubmissions?.forEach(sub => {
+      const dateObj = new Date(sub.timestamp * 1000);
+      const localDateStr = dateObj.toLocaleDateString();
+      const isoDate = dateObj.toISOString().split('T')[0];
+
+      if (filterDate && filterDate !== isoDate) return;
+      if (!filterDate && (Date.now() - dateObj.getTime()) > (48 * 60 * 60 * 1000)) return;
+
+      if (!groupedSubmissions[localDateStr]) groupedSubmissions[localDateStr] = [];
+      groupedSubmissions[localDateStr].push({ ...sub, profile });
+    });
+  });
+
+  const sortedDates = Object.keys(groupedSubmissions).sort((a, b) => new Date(b) - new Date(a));
   return (
     <div style={{ padding: '20px', display: 'flex', gap: '20px', fontFamily: 'system-ui' }}>
 
@@ -195,65 +212,89 @@ function App() {
       {/* Floating Recent Activity Sidebar */}
       <div style={{ width: '350px', height: '100vh', overflowY: 'auto', borderLeft: '2px solid #eee', paddingLeft: '20px', position: 'sticky', top: 0 }}>
 
-        {/* Header with Update Button */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
-          <h3 style={{ margin: 0 }}>Recent Activity</h3>
-          <button
-            onClick={handleUpdateAllActivities}
-            disabled={isUpdatingAll}
-            style={{ padding: '6px 12px', background: isUpdatingAll ? '#ccc' : '#17a2b8', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
-          >
-            {isUpdatingAll ? 'Updating...' : '🔄 Update All'}
-          </button>
+        {/* Header with Update Button & Date Picker */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '15px', marginTop: '10px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ margin: 0 }}>Recent Activity</h3>
+            <button
+              onClick={handleUpdateAllActivities}
+              disabled={isUpdatingAll}
+              style={{ padding: '6px 12px', background: isUpdatingAll ? '#ccc' : '#17a2b8', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+            >
+              {isUpdatingAll ? 'Updating...' : '🔄 Update All'}
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            <label style={{ fontSize: '0.9em', fontWeight: 'bold' }}>Filter Date:</label>
+            <input
+              type="date"
+              value={filterDate}
+              onChange={(e) => setFilterDate(e.target.value)}
+              style={{ padding: '4px', borderRadius: '4px', border: '1px solid #ccc' }}
+            />
+            {filterDate && (
+              <button onClick={() => setFilterDate('')} style={{ padding: '4px 8px', background: '#dc3545', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
+                Clear
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Activity List */}
-        {profiles.map(profile =>
-          profile.recentSubmissions?.map((sub, index) => {
-            const subDate = new Date(sub.timestamp * 1000);
-            const isRecent = (Date.now() - subDate.getTime()) < (48 * 60 * 60 * 1000);
-            if (!isRecent) return null;
-
-            // Highlight in green if solved in the last 3 hours
-            const isVeryNew = (Date.now() - subDate.getTime()) < (3 * 60 * 60 * 1000);
-
-            return (
-              <div key={`${profile.username}-${index}`} style={{
-                marginBottom: '15px',
-                padding: '10px',
-                background: isVeryNew ? '#d4edda' : '#f9f9f9', // Green background if new
-                border: isVeryNew ? '1px solid #c3e6cb' : '1px solid transparent',
-                borderRadius: '5px'
-              }}>
-                {/* Changed to Real Name */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                  <strong style={{ color: '#007bff' }}>{profile.realName || profile.username}</strong>
-                  <a href={`https://leetcode.com/u/${profile.username}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', fontSize: '1.1em' }} title="View Profile">
-                    🔗
-                  </a>
-                  <span>solved:</span>
-                </div>
-                <a href={`https://leetcode.com/problems/${sub.titleSlug}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', color: isVeryNew ? '#155724' : 'black', fontWeight: 'bold', display: 'block', marginTop: '5px' }}>
-                  {sub.title}
-                </a>
-                <span style={{ fontSize: '0.85em', fontWeight: 'bold', color: sub.statusDisplay === 'Accepted' ? '#28a745' : '#dc3545' }}>
-                  {sub.statusDisplay}
-                </span>
-
-                {/* Explicit LeetCode Link */}
-                <a href={`https://leetcode.com/problems/${sub.titleSlug}`} target="_blank" rel="noreferrer" style={{ fontSize: '0.75em', color: '#0056b3', wordBreak: 'break-all' }}>
-                  https://leetcode.com/problems/{sub.titleSlug}
-                </a>
-
-                <div style={{ fontSize: '0.8em', color: 'gray', marginTop: '5px' }}>
-                  {subDate.toLocaleString()}
-                </div>
+        {/* Activity List Grouped By Date */}
+        {sortedDates.length === 0 ? (
+          <p style={{ color: 'gray' }}>No activity found for this timeframe.</p>
+        ) : (
+          sortedDates.map(dateLabel => (
+            <div key={dateLabel}>
+              <div style={{ background: '#333', color: 'white', padding: '5px 10px', borderRadius: '4px', marginBottom: '10px', fontWeight: 'bold' }}>
+                {dateLabel}
               </div>
-            );
-          })
+
+              {groupedSubmissions[dateLabel]
+                .sort((a, b) => b.timestamp - a.timestamp)
+                .map((sub, index) => {
+                  const subDate = new Date(sub.timestamp * 1000);
+                  const isVeryNew = (Date.now() - subDate.getTime()) < (3 * 60 * 60 * 1000);
+
+                  return (
+                    <div key={`${sub.profile.username}-${index}`} style={{
+                      marginBottom: '15px',
+                      padding: '10px',
+                      background: isVeryNew && !filterDate ? '#d4edda' : '#f9f9f9',
+                      border: isVeryNew && !filterDate ? '1px solid #c3e6cb' : '1px solid transparent',
+                      borderRadius: '5px'
+                    }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                        <strong style={{ color: '#007bff' }}>{sub.profile.realName || sub.profile.username}</strong>
+                        <a href={`https://leetcode.com/u/${sub.profile.username}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', fontSize: '1.1em' }} title="View Profile">
+                          🔗
+                        </a>
+                        <span>solved:</span>
+                      </div>
+
+                      <a href={`https://leetcode.com/problems/${sub.titleSlug}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', color: isVeryNew && !filterDate ? '#155724' : 'black', fontWeight: 'bold', display: 'block', marginTop: '5px' }}>
+                        {sub.title}
+                      </a>
+
+                      <span style={{ fontSize: '0.85em', fontWeight: 'bold', color: sub.statusDisplay === 'Accepted' ? '#28a745' : '#dc3545' }}>
+                        {sub.statusDisplay}
+                      </span>
+
+                      <a href={`https://leetcode.com/problems/${sub.titleSlug}`} target="_blank" rel="noreferrer" style={{ fontSize: '0.75em', color: '#0056b3', wordBreak: 'break-all', display: 'block', marginTop: '2px' }}>
+                        https://leetcode.com/problems/{sub.titleSlug}
+                      </a>
+
+                      <div style={{ fontSize: '0.8em', color: 'gray', marginTop: '5px' }}>
+                        {subDate.toLocaleTimeString()}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          ))
         )}
       </div>
-
     </div>
   );
 }
