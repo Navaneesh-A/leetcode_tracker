@@ -24,30 +24,48 @@ app.get('/', (req, res) => {
 });
 // Fetch LeetCode Stats
 // Fetch LeetCode Stats
-app.get('/api/leetcode/:username', async (req, res) => {
+// Fetch from LeetCode AND Save to Database
+app.post('/api/profiles/:username', async (req, res) => {
     const { username } = req.params;
+
     const query = `
     query {
       matchedUser(username: "${username}") {
         username
-        profile {
-          realName
-        }
+        profile { realName }
         submitStats: submitStatsGlobal {
-          acSubmissionNum {
-            difficulty
-            count
-          }
+          acSubmissionNum { difficulty count }
         }
+      }
+      recentSubmissionList(username: "${username}", limit: 15) {
+        title
+        titleSlug
+        timestamp
+        statusDisplay
       }
     }
   `;
 
     try {
         const response = await axios.post('https://leetcode.com/graphql', { query });
-        res.json(response.data.data.matchedUser);
+        const data = response.data.data;
+
+        const profileData = {
+            username: data.matchedUser.username,
+            realName: data.matchedUser.profile.realName,
+            stats: data.matchedUser.submitStats.acSubmissionNum,
+            recentSubmissions: data.recentSubmissionList,
+            lastUpdated: Date.now()
+        };
+
+        const savedProfile = await Profile.findOneAndUpdate(
+            { username },
+            profileData,
+            { returnDocument: 'after', upsert: true }
+        );
+        res.json(savedProfile);
     } catch (error) {
-        res.status(500).json({ error: 'Failed to fetch from LeetCode' });
+        res.status(500).json({ error: 'Failed to fetch or save LeetCode data' });
     }
 });
 // Add a friend to the tracking list

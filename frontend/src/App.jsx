@@ -8,7 +8,7 @@ function App() {
   // Study Log State
   const [logs, setLogs] = useState([]);
   const [logForm, setLogForm] = useState({ problemId: '', code: '', youtubeLink: '', searchQueries: '' });
-
+  const [isUpdatingAll, setIsUpdatingAll] = useState(false); // Add this line
   useEffect(() => {
     fetchProfiles();
     fetchLogs();
@@ -31,10 +31,14 @@ function App() {
   const handleAddUser = async () => {
     if (!username) return;
     try {
-      await axios.post('/api/profiles/${username}');
+      await axios.post(`/api/profiles/${username}`);
       setUsername('');
       fetchProfiles();
-    } catch (error) { alert('Error fetching user'); }
+    } catch (error) {
+      const errorMsg = error.response?.data?.error || error.message;
+      alert(`Backend Error: ${errorMsg}`);
+      console.error(error);
+    }
   };
 
   const handleSaveLog = async (e) => {
@@ -44,6 +48,19 @@ function App() {
       setLogForm({ problemId: '', code: '', youtubeLink: '', searchQueries: '' });
       fetchLogs();
     } catch (error) { alert('Error saving log'); }
+  };
+  const handleUpdateAllActivities = async () => {
+    setIsUpdatingAll(true);
+    try {
+      // Loop through all profiles and trigger the LeetCode fetch route
+      for (const profile of profiles) {
+        await axios.post(`/api/profiles/${profile.username}`);
+      }
+      await fetchProfiles(); // Refresh the UI with the newly saved database data
+    } catch (error) {
+      console.error('Error updating activities');
+    }
+    setIsUpdatingAll(false);
   };
   const handleLeetIt = async () => {
     setIsListening(true);
@@ -176,20 +193,58 @@ function App() {
       </div>
 
       {/* Floating Recent Activity Sidebar */}
-      <div style={{ width: '300px', height: '100vh', overflowY: 'auto', borderLeft: '2px solid #eee', paddingLeft: '20px', position: 'sticky', top: 0 }}>
-        <h3>Recent Activity (Past 48h)</h3>
+      <div style={{ width: '350px', height: '100vh', overflowY: 'auto', borderLeft: '2px solid #eee', paddingLeft: '20px', position: 'sticky', top: 0 }}>
+
+        {/* Header with Update Button */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
+          <h3 style={{ margin: 0 }}>Recent Activity</h3>
+          <button
+            onClick={handleUpdateAllActivities}
+            disabled={isUpdatingAll}
+            style={{ padding: '6px 12px', background: isUpdatingAll ? '#ccc' : '#17a2b8', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+          >
+            {isUpdatingAll ? 'Updating...' : '🔄 Update All'}
+          </button>
+        </div>
+
+        {/* Activity List */}
         {profiles.map(profile =>
           profile.recentSubmissions?.map((sub, index) => {
             const subDate = new Date(sub.timestamp * 1000);
             const isRecent = (Date.now() - subDate.getTime()) < (48 * 60 * 60 * 1000);
             if (!isRecent) return null;
 
+            // Highlight in green if solved in the last 3 hours
+            const isVeryNew = (Date.now() - subDate.getTime()) < (3 * 60 * 60 * 1000);
+
             return (
-              <div key={index} style={{ marginBottom: '15px', padding: '10px', background: '#f9f9f9', borderRadius: '5px' }}>
-                <strong style={{ color: '#007bff' }}>{profile.username}</strong> solved:<br />
-                <a href={`https://leetcode.com/problems/${sub.titleSlug}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', color: 'black', fontWeight: 'bold' }}>
+              <div key={`${profile.username}-${index}`} style={{
+                marginBottom: '15px',
+                padding: '10px',
+                background: isVeryNew ? '#d4edda' : '#f9f9f9', // Green background if new
+                border: isVeryNew ? '1px solid #c3e6cb' : '1px solid transparent',
+                borderRadius: '5px'
+              }}>
+                {/* Changed to Real Name */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                  <strong style={{ color: '#007bff' }}>{profile.realName || profile.username}</strong>
+                  <a href={`https://leetcode.com/u/${profile.username}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', fontSize: '1.1em' }} title="View Profile">
+                    🔗
+                  </a>
+                  <span>solved:</span>
+                </div>
+                <a href={`https://leetcode.com/problems/${sub.titleSlug}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', color: isVeryNew ? '#155724' : 'black', fontWeight: 'bold', display: 'block', marginTop: '5px' }}>
                   {sub.title}
                 </a>
+                <span style={{ fontSize: '0.85em', fontWeight: 'bold', color: sub.statusDisplay === 'Accepted' ? '#28a745' : '#dc3545' }}>
+                  {sub.statusDisplay}
+                </span>
+
+                {/* Explicit LeetCode Link */}
+                <a href={`https://leetcode.com/problems/${sub.titleSlug}`} target="_blank" rel="noreferrer" style={{ fontSize: '0.75em', color: '#0056b3', wordBreak: 'break-all' }}>
+                  https://leetcode.com/problems/{sub.titleSlug}
+                </a>
+
                 <div style={{ fontSize: '0.8em', color: 'gray', marginTop: '5px' }}>
                   {subDate.toLocaleString()}
                 </div>
