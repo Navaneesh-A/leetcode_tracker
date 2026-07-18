@@ -8,10 +8,13 @@ const app = express();
 const Profile = require('./models/profile');
 const StudyLog = require('./models/studylog');
 // Middleware
-app.use(cors());
-app.use(express.json());
+app.use(cors({
+    origin: '*', // Change to 'http://192.168.x.x:5173' if you want to restrict access
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization']
+})); app.use(express.json());
 // MongoDB Connection
-mongoose.connect('mongodb://127.0.0.1:27017/LEETCODE_TRACKER/leetcode-tracker-backend')
+mongoose.connect('mongodb://127.0.0.1:27017/leetcode_tracker')
     .then(() => console.log('MongoDB Connected successfully.'))
     .catch(err => console.error('MongoDB connection error:', err));
 
@@ -67,7 +70,26 @@ app.get('/api/profiles', async (req, res) => {
         res.status(500).json({ error: 'Error fetching profiles' });
     }
 });
+// Save a Personal Study Log
+app.post('/api/studylogs', async (req, res) => {
+    try {
+        const newLog = new StudyLog(req.body);
+        await newLog.save();
+        res.status(201).json(newLog);
+    } catch (error) {
+        res.status(500).json({ error: 'Error saving study log' });
+    }
+});
 
+// Get all Personal Study Logs
+app.get('/api/studylogs', async (req, res) => {
+    try {
+        const logs = await StudyLog.find().sort({ solvedAt: -1 });
+        res.json(logs);
+    } catch (error) {
+        res.status(500).json({ error: 'Error fetching logs' });
+    }
+});
 // Start Server
 const PORT = 5000;
 app.listen(PORT, () => {

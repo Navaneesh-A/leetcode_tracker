@@ -1,42 +1,204 @@
-
-
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import axios from 'axios';
 
 function App() {
   const [username, setUsername] = useState('');
-  const [stats, setStats] = useState(null);
+  const [profiles, setProfiles] = useState([]);
+  const [isListening, setIsListening] = useState(false);
+  // Study Log State
+  const [logs, setLogs] = useState([]);
+  const [logForm, setLogForm] = useState({ problemId: '', code: '', youtubeLink: '', searchQueries: '' });
 
-  const fetchStats = async () => {
+  useEffect(() => {
+    fetchProfiles();
+    fetchLogs();
+  }, []);
+
+  const fetchProfiles = async () => {
     try {
-      const res = await axios.get(`http://localhost:5000/api/leetcode/${username}`);
-      setStats(res.data);
-    } catch (error) {
-      alert('Error fetching stats or user not found');
-    }
+      const res = await axios.get('/api/profiles')
+      setProfiles(res.data);
+    } catch (error) { console.error('Error loading profiles'); }
   };
 
+  const fetchLogs = async () => {
+    try {
+      const res = await axios.get('/api/studylogs');
+      setLogs(res.data);
+    } catch (error) { console.error('Error loading logs'); }
+  };
+
+  const handleAddUser = async () => {
+    if (!username) return;
+    try {
+      await axios.post('/api/profiles/${username}');
+      setUsername('');
+      fetchProfiles();
+    } catch (error) { alert('Error fetching user'); }
+  };
+
+  const handleSaveLog = async (e) => {
+    e.preventDefault();
+    try {
+      await axios.post('/api/studylogs', logForm);
+      setLogForm({ problemId: '', code: '', youtubeLink: '', searchQueries: '' });
+      fetchLogs();
+    } catch (error) { alert('Error saving log'); }
+  };
+  const handleLeetIt = async () => {
+    setIsListening(true);
+    console.log("🟢 Started listening... capturing baseline tabs.");
+
+    try {
+      // 1. Capture the baseline history
+      const getKeys = (data) => {
+        const dailyRecords = data.daily_records || {};
+        const dates = Object.keys(dailyRecords);
+        const latestDate = dates[dates.length - 1];
+        const dailyKeys = latestDate ? Object.keys(dailyRecords[latestDate]) : [];
+        const windowKeys = Object.keys(data.window_time || {});
+        // Use a Set to remove any duplicate tab names
+        return [...new Set([...dailyKeys, ...windowKeys])];
+      };
+
+      const initialRes = await axios.get('/api/productivity')
+      const initialKeys = getKeys(initialRes.data);
+      console.log(`📊 Baseline captured: ${initialKeys.length} tabs currently exist in history.`);
+
+      // 2. Poll every 5 seconds for new activity
+      const interval = setInterval(async () => {
+        try {
+          console.log("🔄 Checking API for updates...");
+          const res = await axios.get('/api/productivity');
+          const currentKeys = getKeys(res.data);
+
+          // Identify only the tabs that were NOT in the baseline
+          const newKeys = currentKeys.filter(key => !initialKeys.includes(key));
+
+          // Print what is happening so you can see it in F12
+          if (newKeys.length > 0) {
+            console.log("✨ NEW tabs detected since clicking button:", newKeys);
+          } else {
+            console.log("⏳ No new tabs detected yet. Make sure you are opening NEW pages.");
+          }
+
+          const leetcodeProblem = newKeys.find(key => key.toLowerCase().includes("leetcode"));
+          const youtubeRef = newKeys.find(key => key.toLowerCase().includes("youtube"));
+          const googleSearch = newKeys.find(key => key.toLowerCase().includes("google search"));
+
+          // 3. Auto-fill if LeetCode is found
+          if (leetcodeProblem) {
+            console.log("🎯 Match found! Auto-filling form with:", leetcodeProblem);
+
+            setLogForm(prevForm => ({
+              ...prevForm,
+              problemId: leetcodeProblem.split('-')[0].trim(),
+              youtubeLink: youtubeRef ? youtubeRef.split('-')[0].trim() : '',
+              searchQueries: googleSearch ? googleSearch.split('-')[0].trim() : ''
+            }));
+
+            setIsListening(false);
+            clearInterval(interval);
+            console.log("🛑 Stopped listening. Ready to save log.");
+          }
+        } catch (error) {
+          console.error("Polling error:", error);
+          setIsListening(false);
+          clearInterval(interval);
+        }
+      }, 5000);
+
+    } catch (error) {
+      console.error("Initial fetch error:", error);
+      setIsListening(false);
+    }
+  };
   return (
-    <div style={{ padding: '20px', fontFamily: 'system-ui' }}>
-      <h2>LeetCode Tracker Dashboard</h2>
+    <div style={{ padding: '20px', display: 'flex', gap: '20px', fontFamily: 'system-ui' }}>
 
-      <input
-        type="text"
-        placeholder="Enter LeetCode username"
-        value={username}
-        onChange={(e) => setUsername(e.target.value)}
-        style={{ padding: '8px', marginRight: '10px' }}
-      />
-      <button onClick={fetchStats} style={{ padding: '8px 16px' }}>Fetch Stats</button>
+      {/* Main Content Area */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '40px' }}>
 
-      {stats && (
-        <div style={{ marginTop: '20px', border: '1px solid #ccc', padding: '15px', width: '300px' }}>
-          <h3>{stats.profile.realName || stats.username}</h3>
-          <p><strong>Easy:</strong> {stats.submitStats.acSubmissionNum.find(s => s.difficulty === 'Easy')?.count || 0}</p>
-          <p><strong>Medium:</strong> {stats.submitStats.acSubmissionNum.find(s => s.difficulty === 'Medium')?.count || 0}</p>
-          <p><strong>Hard:</strong> {stats.submitStats.acSubmissionNum.find(s => s.difficulty === 'Hard')?.count || 0}</p>
+        {/* Tracker Section */}
+        <div>
+          <h2>Friends Leaderboard</h2>
+          <input
+            type="text" placeholder="Enter LeetCode username" value={username}
+            onChange={(e) => setUsername(e.target.value)} style={{ padding: '8px', marginRight: '10px' }}
+          />
+          <button onClick={handleAddUser} style={{ padding: '8px 16px' }}>Track / Update User</button>
+
+          <div style={{ marginTop: '20px', display: 'flex', gap: '15px', flexWrap: 'wrap' }}>
+            {profiles.map(profile => (
+              <div key={profile.username} style={{ border: '1px solid #ccc', padding: '15px', width: '250px' }}>
+                <h3>{profile.realName || profile.username}</h3>
+                <p><strong>Easy:</strong> {profile.stats.find(s => s.difficulty === 'Easy')?.count || 0}</p>
+                <p><strong>Medium:</strong> {profile.stats.find(s => s.difficulty === 'Medium')?.count || 0}</p>
+                <p><strong>Hard:</strong> {profile.stats.find(s => s.difficulty === 'Hard')?.count || 0}</p>
+              </div>
+            ))}
+          </div>
         </div>
-      )}
+
+        {/* Personal Study Log Section */}
+        <div>
+          <h2>My Study Log</h2>
+          <form onSubmit={handleSaveLog} style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxWidth: '500px' }}>
+            <input type="text" placeholder="Problem ID or Title" required value={logForm.problemId} onChange={e => setLogForm({ ...logForm, problemId: e.target.value })} style={{ padding: '8px' }} />
+            <textarea placeholder="Paste your code here..." value={logForm.code} onChange={e => setLogForm({ ...logForm, code: e.target.value })} style={{ padding: '8px', minHeight: '100px' }} />
+            <input type="text" placeholder="YouTube Reference Link" value={logForm.youtubeLink} onChange={e => setLogForm({ ...logForm, youtubeLink: e.target.value })} style={{ padding: '8px' }} />
+            <input type="text" placeholder="Google Searches (e.g., 'how to reverse linked list js')" value={logForm.searchQueries} onChange={e => setLogForm({ ...logForm, searchQueries: e.target.value })} style={{ padding: '8px' }} />
+            <button type="submit" style={{ padding: '10px', background: '#28a745', color: 'white', border: 'none', cursor: 'pointer' }}>Save Log</button>
+
+          </form>
+          <button
+            onClick={handleLeetIt}
+            disabled={isListening}
+            style={{ padding: '8px 16px', marginLeft: '10px', background: isListening ? '#f0ad4e' : '#007bff', color: 'white', border: 'none', cursor: 'pointer' }}
+          >
+            {isListening ? 'Listening... (Go Browse)' : 'Leet It'}
+          </button>
+
+
+          {/* Display Logs */}
+          <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '15px' }}>
+            {logs.map((log, index) => (
+              <div key={index} style={{ border: '1px solid #ddd', padding: '15px', borderRadius: '5px', background: '#fcfcfc' }}>
+                <h4>{log.problemId} <span style={{ fontSize: '0.8em', color: 'gray', fontWeight: 'normal' }}>({new Date(log.solvedAt).toLocaleDateString()})</span></h4>
+                {log.youtubeLink && <p><strong>Ref:</strong> <a href={log.youtubeLink} target="_blank" rel="noreferrer">Video</a></p>}
+                {log.searchQueries && <p><strong>Searches:</strong> {log.searchQueries}</p>}
+                {log.code && <pre style={{ background: '#eee', padding: '10px', overflowX: 'auto' }}>{log.code}</pre>}
+              </div>
+            ))}
+          </div>
+        </div>
+
+      </div>
+
+      {/* Floating Recent Activity Sidebar */}
+      <div style={{ width: '300px', height: '100vh', overflowY: 'auto', borderLeft: '2px solid #eee', paddingLeft: '20px', position: 'sticky', top: 0 }}>
+        <h3>Recent Activity (Past 48h)</h3>
+        {profiles.map(profile =>
+          profile.recentSubmissions?.map((sub, index) => {
+            const subDate = new Date(sub.timestamp * 1000);
+            const isRecent = (Date.now() - subDate.getTime()) < (48 * 60 * 60 * 1000);
+            if (!isRecent) return null;
+
+            return (
+              <div key={index} style={{ marginBottom: '15px', padding: '10px', background: '#f9f9f9', borderRadius: '5px' }}>
+                <strong style={{ color: '#007bff' }}>{profile.username}</strong> solved:<br />
+                <a href={`https://leetcode.com/problems/${sub.titleSlug}`} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', color: 'black', fontWeight: 'bold' }}>
+                  {sub.title}
+                </a>
+                <div style={{ fontSize: '0.8em', color: 'gray', marginTop: '5px' }}>
+                  {subDate.toLocaleString()}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
     </div>
   );
 }
